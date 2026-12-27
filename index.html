@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ようす">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#D8F0FC">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<title>ようすの記録</title>
+<style>
+  :root { --ink:#3A3A3A; --line:#CFCFCF; --blue:#D8F0FC; --deep:#257293; --salmon:#F9D3CA; --green:#D5E0B8; --lav:#DDD3F2; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin:0; font-family:"BIZ UDPGothic","BIZ UDPゴシック","BIZ UDGothic","BIZ UDゴシック","Hiragino Sans",sans-serif;
+         color:var(--ink); font-size:18px; line-height:1.8; background:#FAFAFA;
+         padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
+  header { position:sticky; top:0; z-index:5; background:var(--blue); padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+           border-bottom:1px solid var(--line); }
+  .daterow { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .daterow .d { font-size:22px; font-weight:bold; text-align:center; flex:1; }
+  button { font:inherit; color:var(--ink); border:1px solid var(--line); background:#fff; border-radius:10px;
+           padding:8px 14px; min-height:48px; }
+  button.big { width:100%; font-weight:bold; font-size:19px; min-height:56px; }
+  button.go { background:var(--deep); color:#fff; border-color:var(--deep); }
+  .sub { display:flex; gap:8px; margin-top:6px; align-items:center; font-size:16px; }
+  .sub label { display:flex; align-items:center; gap:6px; }
+  .sub input { width:22px; height:22px; }
+  .warn { background:var(--salmon); padding:8px 12px; font-size:16px; display:none; }
+  main { padding:10px 10px 0; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:12px; }
+  .card.done { border-color:#86B68E; background:#F7FAF2; }
+  .who { font-size:21px; font-weight:bold; display:flex; gap:10px; align-items:baseline; }
+  .who .no { background:var(--lav); border-radius:8px; padding:0 10px; }
+  textarea { width:100%; font:inherit; font-size:19px; line-height:1.8; color:var(--ink); border:2px solid var(--line);
+             border-radius:10px; padding:8px 10px; min-height:84px; resize:none; margin-top:6px; background:#fff; }
+  textarea:focus { outline:none; border-color:var(--deep); }
+  .past { font-size:16px; margin-top:6px; border-top:1px dashed var(--line); padding-top:4px; }
+  .past .pd { color:var(--deep); font-weight:bold; margin-right:6px; }
+  .past .more { margin-top:4px; min-height:40px; padding:2px 12px; font-size:15px; }
+  .none { color:#777; }
+  footer { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line);
+           padding:8px 10px calc(8px + env(safe-area-inset-bottom)); display:flex; gap:8px; z-index:5; }
+  footer button { flex:1; }
+  dialog { border:1px solid var(--line); border-radius:14px; padding:16px; width:min(92vw,520px); color:var(--ink); }
+  dialog h2 { font-size:20px; margin:0 0 8px; }
+  dialog p { margin:0 0 10px; font-size:16px; }
+  dialog .col { display:flex; flex-direction:column; gap:10px; }
+  .empty { text-align:center; padding:30px 10px; }
+  #toast { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(100px + env(safe-area-inset-bottom));
+           background:var(--ink); color:#fff; padding:8px 18px; border-radius:20px; font-size:16px; display:none; z-index:9; }
+</style>
+</head>
+<body>
+<header>
+  <div class="daterow">
+    <button id="prev" aria-label="前の日">◀</button>
+    <div class="d" id="dlabel"></div>
+    <button id="next" aria-label="次の日">▶</button>
+  </div>
+  <div class="sub">
+    <button id="today">今日へ</button>
+    <label><input type="checkbox" id="all"> 全員を出す</label>
+  </div>
+</header>
+<div class="warn" id="warn"></div>
+<main id="list"></main>
+<footer>
+  <button class="big go" id="export">書き出す</button>
+  <button class="big" id="menu">せってい</button>
+</footer>
+<div id="toast"></div>
+
+<dialog id="dlg">
+  <h2>せってい</h2>
+  <div class="col">
+    <p id="info"></p>
+    <button class="big" id="roster">名簿を読みこむ</button>
+    <button class="big" id="restore">前に書き出した記録を読みもどす</button>
+    <button class="big" id="sample">見本の名簿を入れる（ためし用）</button>
+    <button class="big" id="close">とじる</button>
+  </div>
+  <input type="file" id="frost" accept=".csv,text/csv,text/plain" hidden>
+  <input type="file" id="fnote" accept=".csv,text/csv,text/plain" hidden>
+</dialog>
+
+<script>
+"use strict";
+// 記録はこの端末の中（localStorage）だけに置く。どこにも送らない。
+const K_ROSTER = "yousu_roster_v1", K_NOTES = "yousu_notes_v1", K_EXP = "yousu_exported_v1";
+const WD = ["日","月","火","水","木","金","土"];
+const $ = id => document.getElementById(id);
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+let roster = load(K_ROSTER, []);      // [{no:"8", name:"…", days:"火金"}]
+let notes = load(K_NOTES, {});        // {"2026-12-25|8": "…"}
+let exportedAt = load(K_EXP, "");     // さいごに書き出した時の中身のしるし
+let cur = new Date(); cur.setHours(0,0,0,0);
+
+const ymd = d => d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+const jp = s => { const [y,m,d] = s.split("-").map(Number); const dt = new Date(y,m-1,d); return m + "月" + d + "日（" + WD[dt.getDay()] + "）"; };
+const stamp = () => JSON.stringify(notes);
+
+function toast(t) { const e = $("toast"); e.textContent = t; e.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.display = "none", 2200); }
+
+function pastOf(no, before) {
+  const out = [];
+  for (const k in notes) { const [d, n] = k.split("|"); if (n === no && d < before && notes[k].trim()) out.push([d, notes[k]]); }
+  return out.sort((a,b) => a[0] < b[0] ? 1 : -1);
+}
+
+function render() {
+  const day = ymd(cur), w = WD[cur.getDay()];
+  $("dlabel").textContent = jp(day);
+  const list = $("list"); list.textContent = "";
+  if (!roster.length) {
+    const e = document.createElement("div"); e.className = "empty";
+    e.textContent = "名簿がまだ入っていません。下の「せってい」から、名簿を読みこんでください。";
+    list.appendChild(e); updateWarn(); return;
+  }
+  const showAll = $("all").checked;
+  let rows = roster.filter(r => showAll || !r.days || r.days.includes(w) || notes[day + "|" + r.no]);
+  if (!rows.length) {
+    const e = document.createElement("div"); e.className = "empty";
+    e.textContent = "この日に来る生徒はいません。「全員を出す」に印を付けると、全員が出ます。";
+    list.appendChild(e); updateWarn(); return;
+  }
+  for (const r of rows) {
+    const key = day + "|" + r.no;
+    const card = document.createElement("div"); card.className = "card" + ((notes[key] || "").trim() ? " done" : "");
+    const who = document.createElement("div"); who.className = "who";
+    const no = document.createElement("span"); no.className = "no"; no.textContent = r.no;
+    const nm = document.createElement("span"); nm.textContent = r.name || "";
+    who.append(no, nm);
+    const ta = document.createElement("textarea"); ta.value = notes[key] || ""; ta.placeholder = "ここを押して、話す";
+    ta.setAttribute("aria-label", r.no + "番のようす");
+    const fit = () => { ta.style.height = "auto"; ta.style.height = Math.max(84, ta.scrollHeight + 4) + "px"; };
+    ta.addEventListener("input", () => {
+      if (ta.value.trim()) notes[key] = ta.value; else delete notes[key];
+      save(K_NOTES, notes); card.classList.toggle("done", !!ta.value.trim()); fit(); updateWarn();
+    });
+    card.append(who, ta);
+    const past = pastOf(r.no, day);
+    const pv = document.createElement("div"); pv.className = "past";
+    if (!past.length) { const s = document.createElement("span"); s.className = "none"; s.textContent = "前の記録はありません"; pv.appendChild(s); }
+    const addLine = p => { const l = document.createElement("div"); const a = document.createElement("span"); a.className = "pd"; a.textContent = jp(p[0]);
+      const b = document.createElement("span"); b.textContent = p[1]; l.append(a, b); pv.appendChild(l); };
+    past.slice(0, 2).forEach(addLine);
+    if (past.length > 2) {
+      const m = document.createElement("button"); m.className = "more"; m.textContent = "もっと前を見る（あと" + (past.length - 2) + "件）";
+      m.addEventListener("click", () => { m.remove(); past.slice(2).forEach(addLine); });
+      pv.appendChild(m);
+    }
+    card.appendChild(pv); list.appendChild(card); fit();
+  }
+  updateWarn();
+}
+
+function updateWarn() {
+  const w = $("warn"), n = Object.keys(notes).length;
+  if (n && stamp() !== exportedAt) { w.style.display = "block"; w.textContent = "まだ書き出していない記録があります。教室が終わったら「書き出す」を押してください。"; }
+  else w.style.display = "none";
+}
+
+// CSV（かんたんな読み書き。"…" の中のカンマ・改行に対応）
+function toCsv(rows) { return rows.map(r => r.map(v => { v = String(v ?? ""); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(",")).join("\r\n"); }
+function fromCsv(t) {
+  t = t.replace(/^\uFEFF/, ""); const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"') { if (t[i+1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; }
+    else if (c === "\n") { row.push(f); rows.push(row); row = []; f = ""; } else if (c !== "\r") f += c; }
+  if (f !== "" || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim() !== ""));
+}
+const readFile = f => new Promise((ok, ng) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ng; r.readAsText(f, "utf-8"); });
+
+async function doExport() {
+  const keys = Object.keys(notes).sort();
+  if (!keys.length) { toast("書き出す記録がありません"); return; }
+  const rows = [["日付","No","ようす"]].concat(keys.map(k => { const [d, n] = k.split("|"); return [d, n, notes[k]]; }));
+  const blob = new Blob(["\uFEFF" + toCsv(rows)], { type: "text/csv" });
+  const name = "ようすの記録.csv";
+  const file = new File([blob], name, { type: "text/csv" });
+  const mark = stamp();
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); }
+    else { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+    exportedAt = mark; save(K_EXP, exportedAt); updateWarn(); toast("書き出しました（" + keys.length + "件）");
+  } catch (e) { if (e && e.name !== "AbortError") toast("書き出せませんでした"); }
+}
+
+$("prev").onclick = () => { cur.setDate(cur.getDate() - 1); render(); };
+$("next").onclick = () => { cur.setDate(cur.getDate() + 1); render(); };
+$("today").onclick = () => { cur = new Date(); cur.setHours(0,0,0,0); render(); window.scrollTo(0,0); };
+$("all").onchange = render;
+$("export").onclick = doExport;
+$("menu").onclick = () => { $("info").textContent = "名簿：" + roster.length + "人　／　記録：" + Object.keys(notes).length + "件"; $("dlg").showModal(); };
+$("close").onclick = () => $("dlg").close();
+$("roster").onclick = () => $("frost").click();
+$("restore").onclick = () => $("fnote").click();
+$("frost").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const rows = fromCsv(await readFile(f)); const out = [];
+  for (const r of rows) { const no = (r[0] || "").trim(); if (!/^\d+$/.test(no)) continue; out.push({ no: String(Number(no)), name: (r[1] || "").trim(), days: (r[2] || "").trim() }); }
+  e.target.value = "";
+  if (!out.length) { toast("名簿が読めませんでした"); return; }
+  roster = out; save(K_ROSTER, roster); $("dlg").close(); render(); toast("名簿を読みこみました（" + out.length + "人）");
+};
+$("fnote").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const rows = fromCsv(await readFile(f)); let n = 0;
+  for (const r of rows) { const d = (r[0] || "").trim(), no = (r[1] || "").trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^\d+$/.test(no)) continue;
+    const k = d + "|" + String(Number(no)); if (!notes[k]) { notes[k] = r[2] || ""; n++; } }   // 今ある記録は上書きしない
+  e.target.value = ""; save(K_NOTES, notes); $("dlg").close(); render(); toast("読みもどしました（" + n + "件を足した）");
+};
+$("sample").onclick = () => {
+  if (roster.length && !confirm("今の名簿を、見本の名簿に入れかえます。よいですか？")) return;
+  roster = [["1","みほん 一郎","火金"],["2","みほん 花子","火金"],["3","みほん 次郎","火"],["4","みほん さくら","金"],["5","みほん 三郎","火金"],["6","みほん もも","火金"]]
+    .map(r => ({ no: r[0], name: r[1], days: r[2] }));
+  save(K_ROSTER, roster); $("dlg").close(); render(); toast("見本の名簿を入れました");
+};
+
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+render();
+</script>
+</body>
+</html>

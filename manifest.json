@@ -1,0 +1,9 @@
+{
+  "name": "ようすの記録",
+  "short_name": "ようす",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FAFAFA",
+  "theme_color": "#D8F0FC",
+  "icons": [{ "src": "icon.png", "sizes": "180x180", "type": "image/png" }]
+}
